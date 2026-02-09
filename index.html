@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>社会福祉士 国家試験対策アプリ</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;700&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --primary-color: #4a90e2;
+      --secondary-color: #f39c12;
+      --bg-color: #f4f7f6;
+      --card-bg: #ffffff;
+      --text-color: #333;
+    }
+    body { font-family: 'Noto Sans JP', sans-serif; background-color: var(--bg-color); color: var(--text-color); margin: 0; display: flex; justify-content: center; align-items: center; min-height: 100vh; }
+    .container { width: 90%; max-width: 500px; background: var(--card-bg); padding: 2rem; border-radius: 15px; box-shadow: 0 10px 25px rgba(0,0,0,0.1); }
+    .hidden { display: none; }
+    h2 { text-align: center; color: var(--primary-color); margin-bottom: 1.5rem; }
+    
+    /* フォーム・ボタン */
+    input { width: 100%; padding: 12px; margin: 8px 0; border: 1px solid #ddd; border-radius: 8px; box-sizing: border-box; }
+    button { width: 100%; padding: 12px; margin: 10px 0; border: none; border-radius: 8px; background: var(--primary-color); color: white; font-weight: bold; cursor: pointer; transition: 0.3s; }
+    button:hover { opacity: 0.9; transform: translateY(-1px); }
+    button.secondary { background: var(--secondary-color); }
+    button.outline { background: transparent; border: 2px solid var(--primary-color); color: var(--primary-color); }
+
+    /* クイズスタイル */
+    .choice-btn { text-align: left; background: #f8f9fa; color: var(--text-color); border: 1px solid #eee; margin-bottom: 8px; }
+    .choice-btn:hover { background: #e9ecef; }
+    .feedback { padding: 15px; border-radius: 8px; margin-top: 15px; border-left: 5px solid; }
+    .correct { background: #d4edda; border-left-color: #28a745; color: #155724; }
+    .incorrect { background: #f8d7da; border-left-color: #dc3545; color: #721c24; }
+    
+    /* グラフ用 */
+    canvas { max-width: 100%; margin-top: 1rem; }
+  </style>
+</head>
+<body>
+
+<div class="container">
+  <div id="view-login">
+    <h2>国家試験対策ログイン</h2>
+    <input type="text" id="student_id" placeholder="学籍番号">
+    <input type="password" id="password" placeholder="パスワード">
+    <button onclick="handleLogin()">ログイン</button>
+  </div>
+
+  <div id="view-menu" class="hidden">
+    <h2>メインメニュー</h2>
+    <button onclick="showView('view-categories')">分野別問題を選択</button>
+    <button class="secondary" onclick="startWeakMode()">苦手克服 (正解率50%以下)</button>
+    <button class="outline" onclick="showAdmin()">管理画面 (学習統計)</button>
+    <button class="outline" style="border-color:#ccc; color:#666;" onclick="location.reload()">ログアウト</button>
+  </div>
+
+  <div id="view-categories" class="hidden">
+    <h2>分野選択</h2>
+    <button class="outline" onclick="loadQuiz('人体の構造と機能及び疾病')">人体の構造と機能及び疾病</button>
+    <button class="outline" onclick="loadQuiz('心理学的支援')">心理学的支援</button>
+    <button class="outline" onclick="loadQuiz('社会理論と社会システム')">社会理論と社会システム</button>
+    <button onclick="showView('view-menu')">戻る</button>
+  </div>
+
+  <div id="view-quiz" class="hidden">
+    <div id="quiz-header" style="font-size: 0.8rem; color: #666;"></div>
+    <div id="question-text" style="font-weight: bold; margin: 1rem 0;"></div>
+    <div id="choices-container"></div>
+    <div id="feedback" class="hidden">
+      <div id="feedback-result" class="feedback"></div>
+      <p id="explanation-text" style="font-size: 0.9rem; line-height: 1.6;"></p>
+      <button onclick="nextQuestion()">次の問題へ</button>
+    </div>
+  </div>
+
+  <div id="view-admin" class="hidden">
+    <h2>学習統計</h2>
+    <canvas id="statsChart"></canvas>
+    <div id="total-stats" style="margin-top: 1rem; text-align: center; font-size: 0.9rem;"></div>
+    <button onclick="showView('view-menu')">戻る</button>
+  </div>
+</div>
+
+<script>
+  let currentUser = null;
+  let currentQuestions = [];
+  let currentIdx = 0;
+
+  // 画面切り替え
+  function showView(viewId) {
+    document.querySelectorAll('.container > div').forEach(v => v.classList.add('hidden'));
+    document.getElementById(viewId).classList.remove('hidden');
+  }
+
+  // ログイン処理
+  function handleLogin() {
+    const id = document.getElementById('student_id').value;
+    const pw = document.getElementById('password').value;
+    if(!id || !pw) return alert("入力してください");
+
+    google.script.run.withSuccessHandler(success => {
+      if(success) {
+        currentUser = id;
+        showView('view-menu');
+      } else { alert("番号またはパスワードが違います"); }
+    }).authenticate(id, pw);
+  }
+
+  // クイズ開始
+  function loadQuiz(category) {
+    google.script.run.withSuccessHandler(questions => {
+      currentQuestions = questions;
+      currentIdx = 0;
+      showQuestion();
+      showView('view-quiz');
+    }).getQuestions(category, currentUser, false);
+  }
+
+  function startWeakMode() {
+    google.script.run.withSuccessHandler(questions => {
+      if(questions.length === 0) return alert("苦手な問題はありません！");
+      currentQuestions = questions;
+      currentIdx = 0;
+      showQuestion();
+      showView('view-quiz');
+    }).getQuestions(null, currentUser, true);
+  }
+
+  function showQuestion() {
+    const q = currentQuestions[currentIdx];
+    document.getElementById('feedback').classList.add('hidden');
+    document.getElementById('quiz-header').innerText = `${q.category} - 第${currentIdx + 1}問`;
+    document.getElementById('question-text').innerText = q.text;
+    
+    const container = document.getElementById('choices-container');
+    container.innerHTML = "";
+    q.options.split(',').forEach((opt, i) => {
+      const btn = document.createElement('button');
+      btn.className = "choice-btn";
+      btn.innerText = opt;
+      btn.onclick = () => checkAnswer(opt, q.correct, q.explanation, q.id, q.category);
+      container.appendChild(btn);
+    });
+  }
+
+  function checkAnswer(selected, correct, explanation, qId, category) {
+    const isCorrect = selected.trim() === correct.trim();
+    const fb = document.getElementById('feedback');
+    const res = document.getElementById('feedback-result');
+    
+    res.innerText = isCorrect ? "正解！" : `不正解（正解: ${correct}）`;
+    res.className = `feedback ${isCorrect ? 'correct' : 'incorrect'}`;
+    document.getElementById('explanation-text').innerText = explanation;
+    fb.classList.remove('hidden');
+
+    // ログ保存
+    google.script.run.saveLog({ studentId: currentUser, qId: qId, category: category, isCorrect: isCorrect });
+  }
+
+  function nextQuestion() {
+    currentIdx++;
+    if(currentIdx < currentQuestions.length) {
+      showQuestion();
+    } else {
+      alert("全問終了しました！");
+      showView('view-menu');
+    }
+  }
+
+  // 管理画面：グラフ描画
+  function showAdmin() {
+    showView('view-admin');
+    google.script.run.withSuccessHandler(data => {
+      const ctx = document.getElementById('statsChart').getContext('2d');
+      new Chart(ctx, {
+        type: 'radar', // 分野ごとの得意・不得意が見やすい
+        data: {
+          labels: Object.keys(data),
+          datasets: [{
+            label: '正解率 (%)',
+            data: Object.values(data).map(v => (v.correct / v.total * 100).toFixed(1)),
+            backgroundColor: 'rgba(74, 144, 226, 0.2)',
+            borderColor: '#4a90e2'
+          }]
+        },
+        options: { scales: { r: { suggestMin: 0, suggestMax: 100 } } }
+      });
+    }).getPerformanceData(currentUser);
+  }
+</script>
+</body>
+</html>
